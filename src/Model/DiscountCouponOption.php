@@ -7,23 +7,29 @@ namespace Sunnysideup\EcommerceDiscountCoupon\Model;
 use Override;
 use SilverStripe\ORM\ManyManyList;
 use SilverStripe\Core\Config\Config;
+use SilverStripe\Forms\CheckboxSetField;
 use SilverStripe\Forms\DropdownField;
+use SilverStripe\Forms\GridField\GridFieldEditButton;
 use SilverStripe\Forms\HeaderField;
 use SilverStripe\Forms\ReadonlyField;
 use SilverStripe\Forms\Tab;
 use SilverStripe\Forms\TextField;
 use SilverStripe\ORM\DataObject;
+use SilverStripe\ORM\FieldType\DBHTMLText;
 use SilverStripe\Security\Permission;
+use SilverStripe\Versioned\GridFieldArchiveAction;
 use Sunnysideup\CmsEditLinkField\Api\CMSEditLinkAPI;
 use Sunnysideup\Ecommerce\Forms\Gridfield\Configs\GridFieldBasicPageRelationConfigNoAddExisting;
 use Sunnysideup\Ecommerce\Forms\Gridfield\Configs\GridFieldConfigForCustomLists;
 use Sunnysideup\Ecommerce\Forms\Gridfield\Configs\GridFieldConfigForProductGroups;
 use Sunnysideup\Ecommerce\Forms\Gridfield\Configs\GridFieldConfigForProducts;
 use Sunnysideup\Ecommerce\Model\Extensions\EcommerceRole;
+use Sunnysideup\Ecommerce\Model\Money\EcommerceCurrency;
 use Sunnysideup\Ecommerce\Pages\Product;
 use Sunnysideup\Ecommerce\Pages\ProductGroup;
 use Sunnysideup\EcommerceCustomProductLists\Model\CustomProductList;
 use Sunnysideup\EcommerceDiscountCoupon\Modifiers\DiscountCouponModifier;
+use Sunnysideup\EcommerceDiscountCoupon\Pages\DiscountCouponOptionPage;
 use Sunnysideup\EcommerceDiscountCoupon\Search\DiscountCouponFilterForDate;
 
 /**
@@ -47,7 +53,6 @@ use Sunnysideup\EcommerceDiscountCoupon\Search\DiscountCouponFilterForDate;
  */
 class DiscountCouponOption extends DataObject
 {
-
     /**
      * @var bool
      */
@@ -65,7 +70,7 @@ class DiscountCouponOption extends DataObject
     private static array $db = [
         'ApplyEvenWithoutCode' => 'Boolean(1)',
         'ApplyPercentageToApplicableProducts' => 'Boolean(1)',
-        'RequiresProductCombinationInOrder' => 'Boolean(1)',
+        'RequiresProductCombinationInOrder' => 'Boolean(0)',
         'ProductCombinationRatio' => 'Int',
         'Title' => 'Varchar(255)',
         'Code' => 'Varchar(32)',
@@ -78,15 +83,29 @@ class DiscountCouponOption extends DataObject
         'DiscountPrice' => 'Currency',
         'DiscountPercentage' => 'Decimal(4,2)',
         'ComboDiscountedProductDescription' => 'Varchar(255)',
-        'ComboMustHaveProductDescription' => 'Varchar(255)',
+        'ComboDiscountedProductListDescription' => 'Varchar(255)',
+        'ComboOtherProductInOrderDescription' => 'Varchar(255)',
+        'ComboOtherProductInOrderListDescription' => 'Varchar(255)',
+        // or or and query selection main selection
+        'AndQueryProductGroupSelection' => 'Boolean(0)',
+        'AndQueryCustomProductListSelection' => 'Boolean(0)',
+        // or or and query selection for must also be present in
+        'LimitProductListThroughCrossReferencing' => 'Boolean(0)',
+        'AndQueryMustAlsoBePresentInProductGroupSelection' => 'Boolean(0)',
+        'AndQueryMustAlsoBePresentInCustomProductListSelection' => 'Boolean(0)',
+        // other product in Order in selection
+        'AndQueryOtherProductInOrderProductGroupSelection' => 'Boolean(0)',
+        'AndQueryOtherProductInOrderCustomProductListSelection' => 'Boolean(0)',
     ];
 
     private static array $many_many = [
         'Products' => Product::class,
         'ProductGroups' => ProductGroup::class,
         'CustomProductLists' => CustomProductList::class,
+        // also present in ...
         'ProductGroupsMustAlsoBePresentIn' => ProductGroup::class,
         'CustomProductListsMustAlsoBePresentIn' => CustomProductList::class,
+        // other product in Order in ...
         'OtherProductInOrderProducts' => Product::class,
         'OtherProductInOrderProductGroups' => ProductGroup::class,
         'OtherProductInOrderCustomProductLists' => CustomProductList::class,
@@ -97,7 +116,10 @@ class DiscountCouponOption extends DataObject
      */
     private static array $indexes = [
         'Title' => true,
-        'Code' => true,
+        'CodeIndex' => [
+            'type' => 'unique',
+            'columns' => ['Code'],
+        ],
         'StartDate' => true,
         'EndDate' => true,
     ];
@@ -110,7 +132,35 @@ class DiscountCouponOption extends DataObject
         'UseCount' => 'Int',
         'IsValid' => 'Boolean',
         'IsValidNice' => 'Varchar',
+        'ComboDiscountedProductDescriptionLink' => 'Varchar',
+        'ComboOtherProductInOrderDescriptionLink' => 'Varchar',
     ];
+
+    public function getComboDiscountedProductDescriptionLink(): string
+    {
+        $page = $this->myDisplayPage();
+        if ($page) {
+            $page->setCustomList($this);
+            return $page->Link();
+        }
+        return '';
+    }
+
+    public function getComboOtherProductInOrderDescriptionLink(): string
+    {
+        $page = $this->myDisplayPage();
+        if ($page) {
+            $page->setCustomList($this);
+            $page->setIsOtherProductsInOrder(true);
+            return $page->Link();
+        }
+        return '';
+    }
+
+    protected function myDisplayPage()
+    {
+        return DiscountCouponOptionPage::get()->first();
+    }
 
     /**
      * standard SS variable.
@@ -124,9 +174,6 @@ class DiscountCouponOption extends DataObject
         'ApplyPercentageToApplicableProducts' => 'ExactMatchFilter',
         'RequiresProductCombinationInOrder' => 'ExactMatchFilter',
         'ApplyEvenWithoutCode' => 'ExactMatchFilter',
-        'DiscountAbsolute' => 'ExactMatchFilter',
-        'DiscountPercentage' => 'ExactMatchFilter',
-        'DiscountPrice' => 'ExactMatchFilter',
     ];
 
     private static array $cascade_deletes = [
@@ -143,64 +190,104 @@ class DiscountCouponOption extends DataObject
 
     /**
      * standard SS variable.
+     *
+     * Short, plain-language TITLES only.
+     * All longer explanations live in $field_labels_right (used as field descriptions).
      */
     private static array $field_labels = [
+        // basics
+        'Title' => 'Name (PUBLIC! - e.g. "10% off Red Accessories")',
+        'Code' => 'Code',
         'StartDate' => 'Start Date',
         'EndDate' => 'Last Day',
-        'Title' => 'Name',
-        'MaximumDiscount' => 'Maximum deduction - per product (i.e. if you buy four products, you can have four times the minimum discount)',
-        'DiscountAbsolute' => 'Absolute Discount',
-        'DiscountPercentage' => 'Percentage Discount',
-        'ApplyPercentageToApplicableProducts' => 'Applicable products only',
-        'RequiresProductCombinationInOrder' => 'Only applies if a combination of products is in the order',
-        'NumberOfTimesCouponCanBeUsed' => 'Availability count',
-        'UseCount' => 'Count of usage thus far',
-        'IsValidNice' => 'Current validity',
-        'ApplyEvenWithoutCode' => 'Automatically applied',
-        'Products' => 'Applicable products',
+        'NumberOfTimesCouponCanBeUsed' => 'Times Available',
+        'UseCount' => 'Times Used',
+        'IsValidNice' => 'Currently Valid',
+        // behaviour
+        'ApplyEvenWithoutCode' => 'Apply Automatically',
+        'ApplyPercentageToApplicableProducts' => 'Discount Specific Products',
+        'RequiresProductCombinationInOrder' => 'Require Product Combination',
+        'ProductCombinationRatio' => 'Product Ratio',
+        // price
+        'DiscountPrice' => 'Fixed Price',
+        'DiscountAbsolute' => 'Amount Off',
+        'DiscountPercentage' => 'Percentage Off',
+        'MaximumDiscount' => 'Maximum Deduction',
+        'MinimumOrderSubTotalValue' => 'Minimum Order Value',
+        // discounted product selection
+        'Products' => 'Applicable Products',
         'ProductGroups' => 'Applicable Categories',
-        'CustomProductLists' => 'Applicable Custom Product Lists',
-        // also in ...
-        'ProductGroupsMustAlsoBePresentIn' => 'Products must also be listed in this list of product groups ... ',
-        'CustomProductListsMustAlsoBePresentIn' => 'Products must also be listed in this list of custom product lists ... ',
-        // another product in Order in ...
-        'ProductCombinationRatio' => 'Ratio between the discounted and required product.',
-        'OtherProductInOrderProducts' => 'Other Products in the Order must be in this list of products ... ',
-        'OtherProductInOrderProductGroups' => 'Other Products in the Order must be listed in this list of product groups ... ',
-        'OtherProductInOrderCustomProductLists' => 'Other Products in the Order must be listed in this list of custom product lists ... ',
+        'CustomProductLists' => 'Applicable Custom Lists',
+        'AndQueryProductGroupSelection' => 'Match ALL Categories',
+        'AndQueryCustomProductListSelection' => 'Match ALL Custom Lists',
+        // cross-referencing ("must also be present in ...")
+        'LimitProductListThroughCrossReferencing' => 'Cross-reference Products',
+        'ProductGroupsMustAlsoBePresentIn' => 'Must Also Be In Categories',
+        'CustomProductListsMustAlsoBePresentIn' => 'Must Also Be In Custom Lists',
+        'AndQueryMustAlsoBePresentInProductGroupSelection' => 'Match ALL Categories',
+        'AndQueryMustAlsoBePresentInCustomProductListSelection' => 'Match ALL Custom Lists',
+        // required "other products in the order"
+        'OtherProductInOrderProducts' => 'Required Products',
+        'OtherProductInOrderProductGroups' => 'Required Categories',
+        'OtherProductInOrderCustomProductLists' => 'Required Custom Lists',
+        'AndQueryOtherProductInOrderProductGroupSelection' => 'Match ALL Categories',
+        'AndQueryOtherProductInOrderCustomProductListSelection' => 'Match ALL Custom Lists',
+        // combo public descriptions
+        'ComboDiscountedProductDescription' => 'Discounted Product Text',
+        'ComboOtherProductInOrderDescription' => 'Required Product Text',
+        'ComboDiscountedProductListDescription' => 'Heading for Discounted Product List',
+        'ComboOtherProductInOrderListDescription' => 'Heading for Required Product List',
     ];
 
     /**
      * standard SS variable.
+     *
+     * Longer, helpful DESCRIPTIONS shown under each field (see getCMSFields()).
+     * These add extra information - they never simply repeat the title above.
      */
     private static array $field_labels_right = [
-        'ApplyEvenWithoutCode' => 'Discount is automatically applied: the user does not have to enter the coupon at all. ',
-        'ApplyPercentageToApplicableProducts' => 'Rather than applying it to the order, the discount is directly applied to selected products (you must select products).',
-        'RequiresProductCombinationInOrder' => 'E.g. Customer much have a product from category A and a product from category B in the order to get the discount.   ',
-        'Title' => 'The name of the coupon is for internal use only.  This name is not exposed to the customer but can be used to find a particular coupon.',
-        'Code' => 'The code that the customer enters to get their discount.',
-        'StartDate' => 'First date the coupon can be used.',
-        'EndDate' => 'Last day the coupon can be used.',
-        'MaximumDiscount' => 'This is the total amount of discount that can ever be applied - no matter what. Set to zero to ignore.',
-        'DiscountPrice' => 'New (discounted) price of the product. Set to zero to ignore.',
-        'DiscountAbsolute' => 'Absolute reduction. For example, 10 = -$10.00 off. Set this value to zero to ignore.',
-        'DiscountPercentage' => 'Percentage Discount.  For example, 10 = -10% discount Set this value to zero to ignore.',
-        'MinimumOrderSubTotalValue' => 'Minimum sub-total of total order to make coupon applicable. For example, order must be at least $100 before the customer gets a discount. This only applies if the discount is for the whole order (i.e. not for specific products). Set this value to zero to ignore.',
-        'NumberOfTimesCouponCanBeUsed' => 'Set to zero to disallow usage, set to 999,999 to allow unlimited usage.',
-        'UseCount' => 'number of times this coupon has been used',
-        'IsValidNice' => 'coupon is currently valid',
-        // product selection
-        'Products' => "This is the final list of products to which the coupon applies. To edit this list directly, please remove all selections below.",
-        'ProductGroups' => 'Adding product categories helps you to select a large number of products at once. Please select categories above.  The products in each category selected will be added to the list.',
-        'CustomProductLists' => 'Adding custom lists helps you to select a large number of products at once. Please select custom lists above.  The products in each list selected will be added to the list.',
-        // cross reference selection
-        'ProductGroupsMustAlsoBePresentIn' => 'Select cross-reference listing products (listed in both categories) - e.g. products that are in the Large Items category and Expensive Items category will have a discount.',
-        'CustomProductListsMustAlsoBePresentIn' => 'Select cross-reference listing custom product lists - e.g. products that are in the Large Items category and Expensive Items category will have a discount.',
-        // another product in Order in ...
-        'ProductCombinationRatio' => 'For example, if the ratio is 2, then for every 2 products in the Discounted Products list, there must be 1 product in the "Other Products in Order" list. If the ratio is 1, then for every 1 product in the "Products" list, there must be 1 product in the "Other Products in Order" list. If the ratio is 0, then the ratio is unlimited. ',
-        'OtherProductInOrderProducts' => "Other Products in the Order must be in this list of products. To edit this list directly, please remove all product groups and custom list selections in the 'Other Products in Order' tab.",
-        'OtherProductInOrderProductGroups' => 'Other Products in the Order must be listed in this list of product groups. ',
-        'OtherProductInOrderCustomProductLists' => 'Other Products in the Order must be listed in this list of custom product lists. ',
+        // basics
+        'Title' => 'A clear, concise name. This may also be shown to customers.',
+        'Code' => 'The code the customer enters at checkout to claim the discount.',
+        'StartDate' => 'The first day the coupon can be used.',
+        'EndDate' => 'The last day the coupon can be used (this day is included).',
+        'NumberOfTimesCouponCanBeUsed' => 'How many times this coupon may be used in total. Set to 0 to disable it, or to 999,999 for effectively unlimited use.',
+        'UseCount' => 'How many times this coupon has been used so far.',
+        'IsValidNice' => 'Whether the coupon can be used right now, based on its dates and remaining uses.',
+        // behaviour
+        'ApplyEvenWithoutCode' => 'Apply the discount automatically, without the customer having to enter a code.',
+        'ApplyPercentageToApplicableProducts' => 'Apply the discount straight to selected products instead of to the order total. You must select products below.',
+        'RequiresProductCombinationInOrder' => 'Only apply the discount when a required combination of products is in the order (e.g. a product from category A together with a product from category B).',
+        'ProductCombinationRatio' => 'The ratio of discounted products to required products. For example, 2:1 means one required product is needed for every two discounted products. Choose "unlimited" to ignore the ratio.',
+        // price
+        'DiscountPrice' => 'Override the product price with this fixed amount. Set to zero to ignore.',
+        'DiscountAbsolute' => 'A flat amount taken off. For example, 10 = 10.00 off. Set to zero to ignore.',
+        'DiscountPercentage' => 'A percentage taken off. For example, 10 = 10% off. Must be between 0 and 99.999. Set to zero to ignore.',
+        'MaximumDiscount' => 'The largest deduction that can ever be applied per product, no matter what. Set to zero for no limit.',
+        'MinimumOrderSubTotalValue' => 'The order sub-total required before the coupon applies (e.g. the order must reach 100 first). Only used for whole-order discounts. Set to zero to ignore.',
+        // discounted product selection
+        'Products' => 'The final list of products the coupon applies to. To edit this list directly, first remove all category and custom-list selections below.',
+        'ProductGroups' => 'Add whole categories at once - every product in each selected category is added to the list.',
+        'CustomProductLists' => 'Add whole custom lists at once - every product in each selected list is added to the list.',
+        'AndQueryProductGroupSelection' => 'When ticked, a product must appear in ALL selected categories. When unticked, appearing in ANY one is enough.',
+        'AndQueryCustomProductListSelection' => 'When ticked, a product must appear in ALL selected custom lists. When unticked, appearing in ANY one is enough.',
+        // cross-referencing
+        'LimitProductListThroughCrossReferencing' => 'Only discount a product if it also appears in the cross-reference lists below.',
+        'ProductGroupsMustAlsoBePresentIn' => 'A discounted product must also appear in these categories (e.g. it is in both "Large Items" and "Expensive Items").',
+        'CustomProductListsMustAlsoBePresentIn' => 'A discounted product must also appear in these custom lists.',
+        'AndQueryMustAlsoBePresentInProductGroupSelection' => 'When ticked, the product must also appear in ALL selected categories. When unticked, appearing in ANY one is enough.',
+        'AndQueryMustAlsoBePresentInCustomProductListSelection' => 'When ticked, the product must also appear in ALL selected custom lists. When unticked, appearing in ANY one is enough.',
+        // required "other products in the order"
+        'OtherProductInOrderProducts' => 'Other products that must also be in the order for the discount to apply. To edit this list directly, first remove all category and custom-list selections in this tab.',
+        'OtherProductInOrderProductGroups' => 'Choose the required products via whole categories.',
+        'OtherProductInOrderCustomProductLists' => 'Choose the required products via whole custom lists.',
+        'AndQueryOtherProductInOrderProductGroupSelection' => 'When ticked, a required product must appear in ALL selected categories. When unticked, appearing in ANY one is enough.',
+        'AndQueryOtherProductInOrderCustomProductListSelection' => 'When ticked, a required product must appear in ALL selected custom lists. When unticked, appearing in ANY one is enough.',
+        // combo public descriptions
+        'ComboDiscountedProductDescription' => 'Publicly shown text describing the discounted product in the combination (e.g. "Buy this accessory with a large item and get 10% off the accessory").',
+        'ComboOtherProductInOrderDescription' => 'Publicly shown text describing the required product in the combination (e.g. "Buy this large item to get 10% off the accessory").',
+        'ComboDiscountedProductListDescription' => 'This shows above the list of discounted products in the combination. For example, "Discounted Accessories".',
+        'ComboOtherProductInOrderListDescription' => 'This shows above the list of required products in the combination. For example, "Required Large Items that offer discounted accessories if purchased together.".',
     ];
 
     /**
@@ -458,14 +545,6 @@ class DiscountCouponOption extends DataObject
     public function getCMSFields()
     {
         $fields = parent::getCMSFields();
-        $fieldLabels = $this->Config()->get('field_labels_right');
-        foreach ($fields->getDataFields() as $field) {
-            $name = $field->getName();
-            if (isset($fieldLabels[$name])) {
-                $field->setDescription($fieldLabels[$name]);
-            }
-        }
-
         if ($this->ApplyEvenWithoutCode) {
             $fields->removeFieldsFromTab(
                 'Root.Main',
@@ -478,17 +557,25 @@ class DiscountCouponOption extends DataObject
         $fields->addFieldsToTab(
             'Root.Main',
             [
-                ReadonlyField::create('UseCount', self::$field_labels['UseCount']),
-                ReadonlyField::create('IsValidNice', self::$field_labels['IsValidNice'])
+                ReadonlyField::create('UseCount', $this->fieldLabel('UseCount')),
+                ReadonlyField::create('IsValidNice', $this->fieldLabel('IsValidNice')),
             ]
         );
         if ($this->ApplyPercentageToApplicableProducts) {
             $fields->removeByName('MinimumOrderSubTotalValue');
+            $fields->insertAfter(
+                'Main',
+                new Tab('DiscountedProducts', 'Discounted Products'),
+            );
 
             $gridField1 = $fields->dataFieldByName('Products');
             if ($gridField1) {
+                $fields->removeFieldFromTab('Root', 'Products');
                 if ($this->ProductsAddedThroughLists()) {
-                    $gridField1->setConfig(GridFieldBasicPageRelationConfigNoAddExisting::create());
+                    $gridField1->setConfig(
+                        GridFieldBasicPageRelationConfigNoAddExisting::create()
+                            ->removeComponentsByType(GridFieldEditButton::class)
+                    );
                     $gridField1->setReadonly(true);
                 } else {
                     $gridField1->setConfig(GridFieldConfigForProducts::create());
@@ -499,40 +586,105 @@ class DiscountCouponOption extends DataObject
 
             $gridField2 = $fields->dataFieldByName('ProductGroups');
             if ($gridField2) {
-                $gridField2->setConfig(GridFieldConfigForProductGroups::create());
-                $fields->addFieldToTab('Root.DiscountedProducts', $gridField2);
-            }
-
-            $gridField3 = $fields->dataFieldByName('CustomProductLists');
-            if ($gridField3) {
-                $gridField3->setConfig(GridFieldConfigForCustomLists::create());
-                $fields->addFieldToTab('Root.DiscountedProducts', $gridField3);
-            }
-
-            if ($this->ProductsAddedThroughLists()) {
+                $fields->removeFieldFromTab('Root', 'ProductGroups');
+                $gridField2->setConfig(
+                    GridFieldConfigForProductGroups::create()
+                        ->removeComponentsByType(GridFieldArchiveAction::class)
+                        ->removeComponentsByType(GridFieldEditButton::class)
+                );
                 $fields->addFieldsToTab(
                     'Root.DiscountedProducts',
                     [
                         HeaderField::create(
-                            'Limit Product Selection',
-                            _t('DiscountCouponOption.LIMIT_PRODUCT_SELECTION', 'Limit Product Selection'),
+                            'Product Groups Header',
+                            _t('DiscountCouponOption.PRODUCT_GROUPS', 'Select Using Product Groups'),
                             1
-                        )
+                        ),
+                        $fields->dataFieldByName('AndQueryProductGroupSelection'),
+                        $gridField2,
                     ]
                 );
-                $gridField4 = $fields->dataFieldByName('ProductGroupsMustAlsoBePresentIn');
-                if ($gridField4) {
-                    $gridField4->setConfig(GridFieldConfigForProductGroups::create());
-                    $fields->addFieldToTab('Root.DiscountedProducts', $gridField4);
-                }
+            }
+
+            $gridField3 = $fields->dataFieldByName('CustomProductLists');
+            if ($gridField3) {
+                $fields->removeFieldFromTab('Root', 'CustomProductLists');
+                $gridField3->setConfig(GridFieldConfigForCustomLists::create());
+                $fields->addFieldsToTab(
+                    'Root.DiscountedProducts',
+                    [
+                        HeaderField::create(
+                            'Custom Product Lists Header',
+                            _t('DiscountCouponOption.CUSTOM_PRODUCT_LISTS', 'Select Using Custom Product Lists'),
+                            1
+                        ),
+                        $fields->dataFieldByName('AndQueryCustomProductListSelection'),
+                        $gridField3
+                    ]
+                );
+            }
+            if ($this->ProductsAddedThroughLists()) {
+                $fields->addFieldsToTab(
+                    'Root.LimitDiscountedProducts',
+                    [
+                        $fields->dataFieldByName('LimitProductListThroughCrossReferencing'),
+                    ]
+                );
+                if ($this->LimitProductListThroughCrossReferencing) {
+                    $gridField4 = $fields->dataFieldByName('ProductGroupsMustAlsoBePresentIn');
+                    if ($gridField4) {
+                        $fields->removeFieldFromTab('Root', 'ProductGroupsMustAlsoBePresentIn');
+                        $gridField4->setConfig(
+                            GridFieldConfigForProductGroups::create()
+                                ->removeComponentsByType(GridFieldArchiveAction::class)
+                                ->removeComponentsByType(GridFieldEditButton::class)
+                        );
+                        $fields->addFieldsToTab(
+                            'Root.LimitDiscountedProducts',
+                            [
+                                HeaderField::create(
+                                    'Limit Product Selection by Product Groups Header',
+                                    _t('DiscountCouponOption.LIMIT_PRODUCT_SELECTION_BY_GROUPS', 'Limit Product Selection by Product Groups'),
+                                    1
+                                ),
+                                $fields->dataFieldByName('AndQueryMustAlsoBePresentInProductGroupSelection'),
+                                $gridField4
+                            ]
+                        );
+                    }
 
 
-                $gridField5 = $fields->dataFieldByName('CustomProductListsMustAlsoBePresentIn');
-                if ($gridField5) {
-                    $gridField5->setConfig(GridFieldConfigForCustomLists::create());
-                    $fields->addFieldToTab('Root.DiscountedProducts', $gridField5);
+                    $gridField5 = $fields->dataFieldByName('CustomProductListsMustAlsoBePresentIn');
+                    if ($gridField5) {
+                        $fields->removeFieldFromTab('Root', 'CustomProductListsMustAlsoBePresentIn');
+                        $gridField5->setConfig(
+                            GridFieldConfigForCustomLists::create()
+                                ->removeComponentsByType(GridFieldArchiveAction::class)
+                                ->removeComponentsByType(GridFieldEditButton::class)
+                        );
+                        $fields->addFieldsToTab(
+                            'Root.LimitDiscountedProducts',
+                            [
+                                HeaderField::create(
+                                    'Limit Product Selection by Custom Product Lists Header',
+                                    _t('DiscountCouponOption.LIMIT_PRODUCT_SELECTION_BY_CUSTOM_PRODUCT_LISTS', 'Limit Product Selection by Custom Product Lists'),
+                                    1
+                                ),
+                                $fields->dataFieldByName('AndQueryMustAlsoBePresentInCustomProductListSelection'),
+                                $gridField5
+                            ]
+                        );
+                    }
+                } else {
+                    $fields->removeByName('AndQueryMustAlsoBePresentInProductGroupSelection');
+                    $fields->removeByName('AndQueryMustAlsoBePresentInCustomProductListSelection');
+                    $fields->removeByName('ProductGroupsMustAlsoBePresentIn');
+                    $fields->removeByName('CustomProductListsMustAlsoBePresentIn');
                 }
             } else {
+                $fields->removeByName('AndQueryMustAlsoBePresentInProductGroupSelection');
+                $fields->removeByName('AndQueryMustAlsoBePresentInCustomProductListSelection');
+                $fields->removeByName('LimitProductListThroughCrossReferencing');
                 $fields->removeByName('ProductGroupsMustAlsoBePresentIn');
                 $fields->removeByName('CustomProductListsMustAlsoBePresentIn');
             }
@@ -543,33 +695,57 @@ class DiscountCouponOption extends DataObject
                     [
                         TextField::create(
                             'ComboDiscountedProductDescription',
-                            _t('DiscountCouponOption.COMBO_DISCOUNTED_PRODUCT_DESCRIPTION', 'Description of discounted product for combination.'),
+                            $this->fieldLabel('ComboDiscountedProductDescription'),
+                        ),
+                        TextField::create(
+                            'ComboDiscountedProductListDescription',
+                            $this->fieldLabel('ComboDiscountedProductListDescription'),
+                        ),
+
+                        ReadonlyField::create(
+                            'ComboDiscountedProductDescriptionLinkNice',
+                            'View List of Discounted Products',
+                            DBHTMLText::create()->setValue(
+                                '<a href="' . $this->getComboDiscountedProductDescriptionLink() . '" target="_blank">' . $this->getComboDiscountedProductDescriptionLink() . '</a>'
+                            )
                         ),
                     ],
                     'Products'
                 );
-                $fields->addFieldsToTab(
-                    'Root.OrderMustAlsoHave',
-                    [
-                        TextField::create(
-                            'ComboMustHaveProductDescription',
-                            _t('DiscountCouponOption.COMBO_MUST_HAVE_PRODUCT_DESCRIPTION', 'Description of must-have product for combination.'),
-                        ),
-                    ],
-                );
                 $fields->addFieldsToTab('Root.OrderMustAlsoHave', [
                     $fields->dataFieldByName('RequiresProductCombinationInOrder'),
-                    DropdownField::create('ProductCombinationRatio', $this->config()->get('field_labels')['ProductCombinationRatio'], [
-                        0 => 'unlimited',
-                        1 => '1:1',
-                        2 => '2:1',
-                        3 => '3:1',
-                        4 => '4:1',
-                        5 => '5:1',
-                    ])
+                    TextField::create(
+                        'ComboOtherProductInOrderDescription',
+                        $this->fieldLabel('ComboOtherProductInOrderDescription'),
+                    ),
+                    TextField::create(
+                        'ComboOtherProductInOrderListDescription',
+                        $this->fieldLabel('ComboOtherProductInOrderListDescription'),
+                    ),
+
+                    ReadonlyField::create(
+                        'ComboOtherProductInOrderDescriptionLinkNice',
+                        'View list of Products that must also be present in the order',
+                        DBHTMLText::create()->setValue(
+                            '<a href="' . $this->getComboOtherProductInOrderDescriptionLink() . '" target="_blank">' . $this->getComboOtherProductInOrderDescriptionLink() . '</a>'
+                        )
+                    ),
+                    DropdownField::create(
+                        'ProductCombinationRatio',
+                        $this->fieldLabel('ProductCombinationRatio'),
+                        [
+                            0 => 'unlimited',
+                            1 => '1:1',
+                            2 => '2:1',
+                            3 => '3:1',
+                            4 => '4:1',
+                            5 => '5:1',
+                        ]
+                    )
                 ]);
                 $gridField6 = $fields->dataFieldByName('OtherProductInOrderProducts');
                 if ($gridField6) {
+                    $fields->removeFieldFromTab('Root', 'OtherProductInOrderProducts');
                     if ($this->OtherProductsAddedThroughLists()) {
                         $gridField6->setConfig(GridFieldBasicPageRelationConfigNoAddExisting::create());
                     } else {
@@ -581,19 +757,56 @@ class DiscountCouponOption extends DataObject
 
                 $gridField7 = $fields->dataFieldByName('OtherProductInOrderProductGroups');
                 if ($gridField7) {
+                    $fields->removeFieldFromTab('Root', 'OtherProductInOrderProductGroups');
                     $gridField7->setConfig(GridFieldConfigForProductGroups::create());
-                    $fields->addFieldToTab('Root.OrderMustAlsoHave', $gridField7);
+                    $fields->addFieldsToTab(
+                        'Root.OrderMustAlsoHave',
+                        [
+                            HeaderField::create(
+                                'Product Category Header OTHER PRODUCTS IN ORDER',
+                                _t('DiscountCouponOption.SELECT_USING_HEADER', 'Select Using Categories'),
+                                1
+                            ),
+                            $fields->dataFieldByName('AndQueryOtherProductInOrderProductGroupSelection'),
+                            $gridField7
+                        ]
+                    );
                 }
 
                 $gridField8 = $fields->dataFieldByName('OtherProductInOrderCustomProductLists');
                 if ($gridField8) {
-                    $fields->addFieldToTab('Root.OrderMustAlsoHave', $gridField8);
+                    $fields->removeFieldFromTab('Root', 'OtherProductInOrderCustomProductLists');
+                    $fields->addFieldsToTab(
+                        'Root.OrderMustAlsoHave',
+                        [
+                            HeaderField::create(
+                                'Custom Product Lists Header OTHER PRODUCTS IN ORDER',
+                                _t('DiscountCouponOption.CUSTOM_PRODUCT_LISTS', 'Select Using Custom Product Lists'),
+                                1
+                            ),
+                            $fields->dataFieldByName('AndQueryOtherProductInOrderCustomProductListSelection'),
+                            CheckboxSetField::create(
+                                'OtherProductInOrderCustomProductLists',
+                                $this->fieldLabel('OtherProductInOrderCustomProductLists'),
+                                CustomProductList::get()->map('ID', 'Title')->toArray()
+                            )
+                        ]
+                    );
                 }
             } else {
                 $fields->addFieldsToTab('Root.OrderMustAlsoHave', [
                     $fields->dataFieldByName('RequiresProductCombinationInOrder'),
                 ]);
                 $fields->removeByName('ProductCombinationRatio');
+                $fields->removeByName('OtherProductInOrderProducts');
+                $fields->removeByName('OtherProductInOrderProductGroups');
+                $fields->removeByName('OtherProductInOrderCustomProductLists');
+                $fields->removeByName('AndQueryOtherProductInOrderProductGroupSelection');
+                $fields->removeByName('AndQueryOtherProductInOrderCustomProductListSelection');
+                $fields->removeByName('ComboDiscountedProductListDescription');
+                $fields->removeByName('ComboOtherProductInOrderListDescription');
+                $fields->removeByName('ComboDiscountedProductDescription');
+                $fields->removeByName('ComboOtherProductInOrderDescription');
             }
 
             if ($this->exists()) {
@@ -606,34 +819,72 @@ class DiscountCouponOption extends DataObject
             $fields->removeByName('Products');
             $fields->removeByName('ProductGroups');
             $fields->removeByName('CustomProductLists');
+            $fields->removeByName('AndQueryProductGroupSelection');
+            $fields->removeByName('AndQueryCustomProductListSelection');
+
+            $fields->removeByName('LimitProductListThroughCrossReferencing');
             $fields->removeByName('ProductGroupsMustAlsoBePresentIn');
             $fields->removeByName('CustomProductListsMustAlsoBePresentIn');
+            $fields->removeByName('AndQueryMustAlsoBePresentInProductGroupSelection');
+            $fields->removeByName('AndQueryMustAlsoBePresentInCustomProductListSelection');
+
             $fields->removeByName('RequiresProductCombinationInOrder');
             $fields->removeByName('ProductCombinationRatio');
             $fields->removeByName('OtherProductInOrderProducts');
             $fields->removeByName('OtherProductInOrderProductGroups');
             $fields->removeByName('OtherProductInOrderCustomProductLists');
+            $fields->removeByName('AndQueryOtherProductInOrderProductGroupSelection');
+            $fields->removeByName('AndQueryOtherProductInOrderCustomProductListSelection');
+            $fields->removeByName('ComboDiscountedProductListDescription');
+            $fields->removeByName('ComboDiscountedProductDescription');
+            $fields->removeByName('ComboOtherProductInOrderDescription');
+            $fields->removeByName('ComboOtherProductInOrderListDescription');
             $fields->removeFieldFromTab('Root.Main', 'ApplyEvenWithoutCode');
         }
 
-        $fields->removeFieldFromTab('Root', 'Products');
-        $fields->removeFieldFromTab('Root', 'ProductGroups');
-        $fields->removeFieldFromTab('Root', 'CustomProductLists');
-        $fields->removeFieldFromTab('Root', 'ProductGroupsMustAlsoBePresentIn');
-        $fields->removeFieldFromTab('Root', 'CustomProductListsMustAlsoBePresentIn');
-        $fields->removeFieldFromTab('Root', 'OtherProductInOrderProducts');
-        $fields->removeFieldFromTab('Root', 'OtherProductInOrderProductGroups');
-        $fields->removeFieldFromTab('Root', 'OtherProductInOrderCustomProductLists');
+        // $fields->removeFieldFromTab('Root', 'Products');
+        // $fields->removeFieldFromTab('Root', 'ProductGroups');
+        // $fields->removeFieldFromTab('Root', 'CustomProductLists');
+        // $fields->removeFieldFromTab('Root', 'ProductGroupsMustAlsoBePresentIn');
+        // $fields->removeFieldFromTab('Root', 'CustomProductListsMustAlsoBePresentIn');
+        // $fields->removeFieldFromTab('Root', 'OtherProductInOrderProducts');
+        // $fields->removeFieldFromTab('Root', 'OtherProductInOrderProductGroups');
+        // $fields->removeFieldFromTab('Root', 'OtherProductInOrderCustomProductLists');
 
 
+        // Titles come from $field_labels (the standard scaffolding), so we only
+        // set the currency-based one here where a value is derived at runtime.
         $fields->addFieldsToTab(
             'Root.Price',
             [
                 $fields->dataFieldByName('DiscountPrice'),
                 $fields->dataFieldByName('DiscountAbsolute'),
                 $fields->dataFieldByName('DiscountPercentage'),
+                $fields->dataFieldByName('MaximumDiscount'),
             ]
         );
+
+        // Apply the "right-hand" descriptions from $field_labels_right to every
+        // field. Done last so it also reaches fields rebuilt above (combo/ratio).
+        $fieldDescriptions = (array) $this->Config()->get('field_labels_right');
+        foreach ($fields->dataFields() as $field) {
+            $name = $field->getName();
+            if (isset($fieldDescriptions[$name])) {
+                $field->setDescription($fieldDescriptions[$name]);
+            }
+        }
+
+        // The absolute-discount description references the shop's currency,
+        // so it is set dynamically after the static descriptions above.
+        $absoluteField = $fields->dataFieldByName('DiscountAbsolute');
+        if ($absoluteField) {
+            $currencyCode = EcommerceCurrency::default_currency_code();
+            $absoluteField->setDescription(
+                'A flat amount taken off, in ' . $currencyCode
+                . '. For example, 10 = ' . $currencyCode . ' 10.00 off. Set to zero to ignore.'
+            );
+        }
+
         return $fields;
     }
 
@@ -679,7 +930,11 @@ class DiscountCouponOption extends DataObject
             }
 
             if (strtotime((string) $this->EndDate) < strtotime((string) $this->StartDate)) {
-                $validator->addError(_t('DiscountCouponOption.ENDDATETOOEARLY', 'The end date should be after the start date'));
+                $newStartDate = $this->EndDate;
+                $newEndDate = $this->StartDate;
+                $this->StartDate = $newStartDate;
+                $this->EndDate = $newEndDate;
+                // $validator->addError(_t('DiscountCouponOption.ENDDATETOOEARLY', 'The end date should be after the start date'));
             }
 
             if ($this->DiscountPercentage < 0 || $this->DiscountPercentage > 99.999) {
@@ -762,7 +1017,11 @@ class DiscountCouponOption extends DataObject
                 foreach ($productGroups as $productGroup) {
                     $productsShowable = $productGroup->getProducts();
                     if ($productsShowable->exists()) {
-                        $productsArray += array_merge($productsArray, $productsShowable->columnUnique() ?? []);
+                        if ($this->AndQueryProductGroupSelection) {
+                            $productsArray = array_intersect($productsArray, $productsShowable->columnUnique() ?? []);
+                        } else {
+                            $productsArray += array_merge($productsArray, $productsShowable->columnUnique() ?? []);
+                        }
                     }
                 }
             }
@@ -774,7 +1033,11 @@ class DiscountCouponOption extends DataObject
                 foreach ($customLists as $customProductList) {
                     $productsShowable = $customProductList->Products();
                     if ($productsShowable->exists()) {
-                        $productsArray += array_merge($productsArray, $productsShowable->columnUnique() ?? []);
+                        if ($this->AndQueryCustomProductListSelection) {
+                            $productsArray = array_intersect($productsArray, $productsShowable->columnUnique() ?? []);
+                        } else {
+                            $productsArray += array_merge($productsArray, $productsShowable->columnUnique() ?? []);
+                        }
                     }
                 }
             }
@@ -782,27 +1045,36 @@ class DiscountCouponOption extends DataObject
             if ($productsArray === []) {
                 $productsArray = $this->Products()->columnUnique() ?? [];
             }
-
-            // calculated additional rules for products to be included in the discount coupon
             $mustAlsoBePresentInProductsArray = [];
             $isLimited = false;
-            $mustAlsoBePresentInGroups = $this->ProductGroupsMustAlsoBePresentIn();
-            /** @var ProductGroup $mustAlsoBePresentInGroup */
-            foreach ($mustAlsoBePresentInGroups as $mustAlsoBePresentInGroup) {
-                $isLimited = true;
-                $mustAlsoBePresentInProducts = $mustAlsoBePresentInGroup->getProducts();
-                if ($mustAlsoBePresentInProducts->exists()) {
-                    $mustAlsoBePresentInProductsArray = array_merge($mustAlsoBePresentInProductsArray, $mustAlsoBePresentInProducts->columnUnique());
+            if ($this->LimitProductListThroughCrossReferencing) {
+                // calculated additional rules for products to be included in the discount coupon
+                $mustAlsoBePresentInGroups = $this->ProductGroupsMustAlsoBePresentIn();
+                /** @var ProductGroup $mustAlsoBePresentInGroup */
+                foreach ($mustAlsoBePresentInGroups as $mustAlsoBePresentInGroup) {
+                    $isLimited = true;
+                    $mustAlsoBePresentInProducts = $mustAlsoBePresentInGroup->getProducts();
+                    if ($mustAlsoBePresentInProducts->exists()) {
+                        if ($this->AndQueryMustAlsoBePresentInProductGroupSelection) {
+                            $mustAlsoBePresentInProductsArray = array_intersect($mustAlsoBePresentInProductsArray, $mustAlsoBePresentInProducts->columnUnique() ?? []);
+                        } else {
+                            $mustAlsoBePresentInProductsArray = array_merge($mustAlsoBePresentInProductsArray, $mustAlsoBePresentInProducts->columnUnique() ?? []);
+                        }
+                    }
                 }
-            }
 
-            $mustAlsoBePresentInCustomProductLists = $this->CustomProductListsMustAlsoBePresentIn();
-            /** @var CustomProductList $mustAlsoBePresentInCustomProductList */
-            foreach ($mustAlsoBePresentInCustomProductLists as $mustAlsoBePresentInCustomProductList) {
-                $isLimited = true;
-                $mustAlsoBePresentInProducts = $mustAlsoBePresentInCustomProductList->Products();
-                if ($mustAlsoBePresentInProducts->exists()) {
-                    $mustAlsoBePresentInProductsArray = array_intersect($mustAlsoBePresentInProductsArray, $mustAlsoBePresentInProducts->columnUnique());
+                $mustAlsoBePresentInCustomProductLists = $this->CustomProductListsMustAlsoBePresentIn();
+                /** @var CustomProductList $mustAlsoBePresentInCustomProductList */
+                foreach ($mustAlsoBePresentInCustomProductLists as $mustAlsoBePresentInCustomProductList) {
+                    $isLimited = true;
+                    $mustAlsoBePresentInProducts = $mustAlsoBePresentInCustomProductList->Products();
+                    if ($mustAlsoBePresentInProducts->exists()) {
+                        if ($this->AndQueryMustAlsoBePresentInCustomProductListSelection) {
+                            $mustAlsoBePresentInProductsArray = array_intersect($mustAlsoBePresentInProductsArray, $mustAlsoBePresentInProducts->columnUnique() ?? []);
+                        } else {
+                            $mustAlsoBePresentInProductsArray += array_merge($mustAlsoBePresentInProductsArray, $mustAlsoBePresentInProducts->columnUnique() ?? []);
+                        }
+                    }
                 }
             }
 
@@ -827,7 +1099,11 @@ class DiscountCouponOption extends DataObject
                 foreach ($productGroups as $productGroup) {
                     $otherProductsRequired = $productGroup->getProducts();
                     if ($otherProductsRequired->exists()) {
-                        $otherProductsArray += array_merge($otherProductsArray, $otherProductsRequired->columnUnique() ?? []);
+                        if ($this->AndQueryOtherProductInOrderProductGroupSelection) {
+                            $otherProductsArray = array_intersect($otherProductsArray, $otherProductsRequired->columnUnique() ?? []);
+                        } else {
+                            $otherProductsArray += array_merge($otherProductsArray, $otherProductsRequired->columnUnique() ?? []);
+                        }
                     }
                 }
             }
@@ -839,7 +1115,11 @@ class DiscountCouponOption extends DataObject
                 foreach ($customLists as $customProductList) {
                     $otherProductsRequired = $customProductList->Products();
                     if ($otherProductsRequired->exists()) {
-                        $otherProductsArray += array_merge($otherProductsArray, $otherProductsRequired->columnUnique() ?? []);
+                        if ($this->AndQueryOtherProductInOrderCustomProductListSelection) {
+                            $otherProductsArray = array_intersect($otherProductsArray, $otherProductsRequired->columnUnique() ?? []);
+                        } else {
+                            $otherProductsArray += array_merge($otherProductsArray, $otherProductsRequired->columnUnique() ?? []);
+                        }
                     }
                 }
             }
@@ -864,19 +1144,25 @@ class DiscountCouponOption extends DataObject
 
     /**
      * returns a random string.
+     * The length can be set using the random_code_length config (default: 8).
+     * The characters exclude look-alikes (0, O, 1, I, L) and are upper case only,
+     * because codes are not case sensitive.
      *
-     * @param int    $length - number of characters
-     * @param string $chars  - input characters
+     * @param int|null $length - number of characters
+     * @param string   $chars  - input characters
      */
-    protected function createRandomCode($length = 5, $chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz1234567890'): string
+    protected function createRandomCode($length = null, $chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'): string
     {
-        $chars_length = strlen((string) $chars) - 1;
-        $string = $chars[random_int(0, $chars_length)];
-        for ($i = 1; $i < $length; $i = strlen((string) $string)) {
-            $r = $chars[random_int(0, $chars_length)];
-            if ($r !== $string[$i - 1]) {
-                $string .= $r;
-            }
+        if (! $length) {
+            $length = (int) $this->config()->get('random_code_length');
+        }
+        if ($length < 1) {
+            $length = 8;
+        }
+        $maxIndex = strlen((string) $chars) - 1;
+        $string = '';
+        for ($i = 0; $i < $length; ++$i) {
+            $string .= $chars[random_int(0, $maxIndex)];
         }
 
         return $string;
