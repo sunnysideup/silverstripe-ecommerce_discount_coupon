@@ -4,21 +4,19 @@ declare(strict_types=1);
 
 namespace Sunnysideup\EcommerceDiscountCoupon\Model\Buyables;
 
+use SilverStripe\Core\Extension;
+use SilverStripe\Model\List\ArrayList;
 use SilverStripe\CMS\Model\SiteTree;
 use SilverStripe\Forms\FieldList;
-use SilverStripe\ORM\ArrayList;
-use SilverStripe\ORM\DataExtension;
-use Sunnysideup\Ecommerce\Pages\Product;
-use Sunnysideup\Ecommerce\Pages\ProductGroup;
 use Sunnysideup\EcommerceDiscountCoupon\Form\DiscountCouponSiteTreeDODField;
 
 /**
  * Class \Sunnysideup\EcommerceDiscountCoupon\Model\Buyables\DiscountCouponSiteTreeDOD
  *
- * @property \Sunnysideup\EcommerceDiscountCoupon\Model\Buyables\DiscountCouponSiteTreeDOD $owner
+ * @property DiscountCouponSiteTreeDOD $owner
  * @property string $PageIDs
  */
-class DiscountCouponSiteTreeDOD extends DataExtension
+class DiscountCouponSiteTreeDOD extends Extension
 {
     private static $db = [
         'PageIDs' => 'Text',

@@ -7,7 +7,6 @@ namespace Sunnysideup\EcommerceDiscountCoupon\Model;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Forms\CheckboxSetField;
 use SilverStripe\Forms\DropdownField;
-use SilverStripe\Forms\GridField\GridFieldDeleteAction;
 use SilverStripe\Forms\GridField\GridFieldEditButton;
 use SilverStripe\Forms\HeaderField;
 use SilverStripe\Forms\ReadonlyField;
@@ -27,7 +26,6 @@ use Sunnysideup\Ecommerce\Model\Money\EcommerceCurrency;
 use Sunnysideup\Ecommerce\Pages\Product;
 use Sunnysideup\Ecommerce\Pages\ProductGroup;
 use Sunnysideup\EcommerceCustomProductLists\Model\CustomProductList;
-use Sunnysideup\EcommerceCustomProductLists\Model\CustomProductLists;
 use Sunnysideup\EcommerceDiscountCoupon\Modifiers\DiscountCouponModifier;
 use Sunnysideup\EcommerceDiscountCoupon\Pages\DiscountCouponOptionPage;
 use Sunnysideup\EcommerceDiscountCoupon\Search\DiscountCouponFilterForDate;
@@ -116,10 +114,10 @@ class DiscountCouponOption extends DataObject
      */
     private static array $indexes = [
         'Title' => true,
-        'CodeIndex' => array(
+        'CodeIndex' => [
             'type' => 'unique',
             'columns' => ['Code'],
-        ),
+        ],
         'StartDate' => true,
         'EndDate' => true,
     ];
@@ -327,6 +325,7 @@ class DiscountCouponOption extends DataObject
      *  @var int
      */
     private static int $default_valid_length_in_days = 7;
+
     /**
      * standard SS variable.
      */
@@ -430,7 +429,7 @@ class DiscountCouponOption extends DataObject
         $additionalChecks = $this->extend('checkForAdditionalValidity');
         if (is_array($additionalChecks) && count($additionalChecks)) {
             foreach ($additionalChecks as $additionalCheck) {
-                if (!($additionalCheck || $additionalCheck === null)) {
+                if (!$additionalCheck && $additionalCheck !== null) {
                     return false;
                 }
             }
@@ -1014,7 +1013,7 @@ class DiscountCouponOption extends DataObject
                     }
                 }
             }
-            if (empty($productsArray)) {
+            if ($productsArray === []) {
                 $productsArray = $this->Products()->columnUnique() ?? [];
             }
             $mustAlsoBePresentInProductsArray = [];
@@ -1051,7 +1050,7 @@ class DiscountCouponOption extends DataObject
             if ($isLimited) {
                 $mustAlsoBePresentInProductsArray = array_unique($mustAlsoBePresentInProductsArray);
                 $productsArray = array_intersect($mustAlsoBePresentInProductsArray, $productsArray);
-                if (empty($productsArray)) {
+                if ($productsArray === []) {
                     $productsArray = [-1 => -1];
                 }
             }
@@ -1093,7 +1092,7 @@ class DiscountCouponOption extends DataObject
                     }
                 }
             }
-            if (! empty($otherProductsArray)) {
+            if ($otherProductsArray !== []) {
                 $otherProductsArray = array_unique($otherProductsArray);
                 $this->OtherProductInOrderProducts()->setByIDList($otherProductsArray);
             }

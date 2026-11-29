@@ -2,7 +2,6 @@
 
 namespace Sunnysideup\EcommerceDiscountCoupon\Pages;
 
-use SilverStripe\Core\Config\Config;
 use Sunnysideup\EcommerceCustomProductLists\Pages\CustomListPageController;
 use Sunnysideup\EcommerceDiscountCoupon\Model\DiscountCouponOption;
 

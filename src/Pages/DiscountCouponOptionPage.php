@@ -21,7 +21,9 @@ class DiscountCouponOptionPage extends ProductGroup
     private static $table_name = 'DiscountCouponOptionPage';
 
     private static $description = 'This page provides a holder to show discounted products.';
+
     private static $icon = 'sunnysideup/ecommerce_discount_coupon:client/images/DiscountCouponOptionPage-file.svg';
+
     private static $singular_name = 'Discount Coupon Option Page';
 
     private static $plural_name = 'Discount Coupon Option Pages';
@@ -35,6 +37,7 @@ class DiscountCouponOptionPage extends ProductGroup
     {
         return _t('DiscountCouponOptionPage.PLURALNAME', 'Discount Coupon Option Pages');
     }
+
     private static $allowed_children = 'none';
 
     private static $default_child = null;
@@ -102,7 +105,8 @@ class DiscountCouponOptionPage extends ProductGroup
     {
         if ($action) {
             return parent::Link($action);
-        } elseif ($this->customList) {
+        }
+        if ($this->customList) {
             if ($this->isOtherProductsInOrder) {
                 $action = 'otherproductsinorder';
             } else {

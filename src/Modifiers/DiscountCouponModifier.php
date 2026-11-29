@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Sunnysideup\EcommerceDiscountCoupon\Modifiers;
 
+use SilverStripe\Forms\Validation\Validator;
 use SilverStripe\Core\Convert;
 use SilverStripe\Control\Controller;
 use SilverStripe\Forms\FieldList;
 use SilverStripe\Forms\FormAction;
 use SilverStripe\Forms\ReadonlyField;
 use SilverStripe\Forms\TextField;
-use SilverStripe\Forms\Validator;
 use Sunnysideup\Ecommerce\Model\OrderModifier;
 use Sunnysideup\Ecommerce\Pages\Product;
 use Sunnysideup\EcommerceDiscountCoupon\Model\DiscountCouponOption;
@@ -24,10 +24,15 @@ use Sunnysideup\EcommerceDiscountCoupon\Model\DiscountCouponOption;
 class DiscountCouponModifier extends OrderModifier
 {
     protected ?float $actualDeductions = null;
+
     protected ?float $calculatedTotal = null;
+
     protected array $applicableProductsByCouponId = [];
+
     protected array $subTotalsByCouponId = [];
+
     protected array $maximumDeductionCapsByCouponId = [];
+
     protected array $discountedProductIds = [];
 
     /**
@@ -70,8 +75,11 @@ class DiscountCouponModifier extends OrderModifier
     ];
 
     private static bool $include_modifiers_in_subtotal = false;
+
     private static string $exclude_buyable_method = 'ExcludeInDiscountCalculation';
+
     private static string $singular_name = 'Discount Coupon Entry';
+
     private static string $plural_name = 'Discount Coupon Entries';
 
     // -------------------------------------------------------------------------
