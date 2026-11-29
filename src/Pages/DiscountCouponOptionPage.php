@@ -2,27 +2,33 @@
 
 namespace Sunnysideup\EcommerceDiscountCoupon\Pages;
 
+use SilverStripe\Assets\AssetControlExtension;
+use SilverStripe\Assets\Shortcodes\FileLinkTracking;
+use SilverStripe\CMS\Model\SiteTreeLinkTracking;
+use SilverStripe\Versioned\RecursivePublishable;
+use SilverStripe\Versioned\VersionedStateExtension;
+use Sunnysideup\YesNoAnyFilter\FixBooleanSearchAsExtension;
 use Sunnysideup\Ecommerce\Pages\ProductGroup;
 
 /**
  * Class \Sunnysideup\EcommerceDiscountCoupon\Pages\DiscountCouponOptionPage
  *
- * @mixin \SilverStripe\Assets\AssetControlExtension
- * @mixin \SilverStripe\Assets\Shortcodes\FileLinkTracking
- * @mixin \SilverStripe\CMS\Model\SiteTreeLinkTracking
- * @mixin \SilverStripe\Versioned\RecursivePublishable
- * @mixin \SilverStripe\Versioned\VersionedStateExtension
+ * @mixin AssetControlExtension
+ * @mixin FileLinkTracking
+ * @mixin SiteTreeLinkTracking
+ * @mixin RecursivePublishable
+ * @mixin VersionedStateExtension
  * @mixin \Sunnysideup\AutomatedContentManagement\Extensions\DataObjectExtensionForLLM
  * @mixin \Sunnysideup\SimpleTemplateCaching\Extensions\DataObjectExtension
- * @mixin \Sunnysideup\YesNoAnyFilter\FixBooleanSearchAsExtension
+ * @mixin FixBooleanSearchAsExtension
  */
 class DiscountCouponOptionPage extends ProductGroup
 {
     private static $table_name = 'DiscountCouponOptionPage';
 
-    private static $description = 'This page provides a holder to show discounted products.';
+    private static $class_description = 'This page provides a holder to show discounted products.';
 
-    private static $icon = 'sunnysideup/ecommerce_discount_coupon:client/images/DiscountCouponOptionPage-file.svg';
+    private static $cms_icon = 'sunnysideup/ecommerce_discount_coupon:client/images/DiscountCouponOptionPage-file.svg';
 
     private static $singular_name = 'Discount Coupon Option Page';
 
@@ -33,7 +39,7 @@ class DiscountCouponOptionPage extends ProductGroup
         return _t('DiscountCouponOptionPage.SINGULARNAME', 'Discount Coupon Option Page');
     }
 
-    public function i18n_plural_name()
+    public function plural_name()
     {
         return _t('DiscountCouponOptionPage.PLURALNAME', 'Discount Coupon Option Pages');
     }

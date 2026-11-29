@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sunnysideup\EcommerceDiscountCoupon\Model;
 
+use SilverStripe\Core\Validation\ValidationResult;
 use Override;
 use SilverStripe\ORM\ManyManyList;
 use SilverStripe\Core\Config\Config;
@@ -565,7 +566,7 @@ class DiscountCouponOption extends DataObject
             $fields->removeByName('MinimumOrderSubTotalValue');
             $fields->insertAfter(
                 'Main',
-                new Tab('DiscountedProducts', 'Discounted Products'),
+                Tab::create('DiscountedProducts', 'Discounted Products'),
             );
 
             $gridField1 = $fields->dataFieldByName('Products');
@@ -867,7 +868,7 @@ class DiscountCouponOption extends DataObject
         // Apply the "right-hand" descriptions from $field_labels_right to every
         // field. Done last so it also reaches fields rebuilt above (combo/ratio).
         $fieldDescriptions = (array) $this->Config()->get('field_labels_right');
-        foreach ($fields->dataFields() as $field) {
+        foreach ($fields->getDataFields() as $field) {
             $name = $field->getName();
             if (isset($fieldDescriptions[$name])) {
                 $field->setDescription($fieldDescriptions[$name]);
@@ -907,7 +908,7 @@ class DiscountCouponOption extends DataObject
      * THIS ONLY WORKS FOR CREATED OBJECTS.
      */
     #[Override]
-    public function validate()
+    public function validate(): ValidationResult
     {
         $validator = parent::validate();
         if (! $this->isNew) {

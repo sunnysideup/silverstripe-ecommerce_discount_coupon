@@ -2,15 +2,16 @@
 
 namespace Sunnysideup\EcommerceDiscountCoupon\Pages;
 
+use Sunnysideup\Ecommerce\Pages\ProductGroupSearchPage;
 use Sunnysideup\EcommerceCustomProductLists\Pages\CustomListPageController;
 use Sunnysideup\EcommerceDiscountCoupon\Model\DiscountCouponOption;
 
 /**
  * Class \Sunnysideup\Ecommerce\Pages\ProductGroupSearchPageController
  *
- * @property \Sunnysideup\Ecommerce\Pages\ProductGroupSearchPage $dataRecord
- * @method \Sunnysideup\Ecommerce\Pages\ProductGroupSearchPage data()
- * @mixin \Sunnysideup\Ecommerce\Pages\ProductGroupSearchPage
+ * @property ProductGroupSearchPage $dataRecord
+ * @method ProductGroupSearchPage data()
+ * @mixin ProductGroupSearchPage
  */
 class DiscountCouponOptionPageController extends CustomListPageController
 {
