@@ -22,7 +22,7 @@
     }
   ],
   "require": {
-    "sunnysideup/ecommerce": "^33.0",
+    "sunnysideup/ecommerce": "dev-main",
     "sunnysideup/ecommerce_custom_product_lists": "dev-main",
     "silverstripe/recipe-cms": "^6.0",
     "silverstripe/framework": "^6.3.10"
